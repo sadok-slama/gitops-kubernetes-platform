@@ -4,4 +4,4 @@
 # Run `./scripts/configure-repo.sh <github-user>` once to replace the placeholder below.
 image:
   repository: ghcr.io/sadok-slama/gitops-sample-app
-  tag: "5adcee41573a" # managed by CI
+  tag: "1420b3420fa6" # managed by CI
