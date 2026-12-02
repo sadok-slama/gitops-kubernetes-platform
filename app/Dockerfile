@@ -7,9 +7,14 @@ WORKDIR /build
 RUN python -m venv /opt/venv
 COPY requirements.txt .
 RUN /opt/venv/bin/pip install -r requirements.txt
-
 # ---- Stage 2: minimal runtime image, non-root ----
 FROM python:3.12-slim
+
+# Apply Debian security updates
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
+
 ARG APP_VERSION=1.0.0
 ARG GIT_SHA=unknown
 ENV PATH="/opt/venv/bin:$PATH" \
