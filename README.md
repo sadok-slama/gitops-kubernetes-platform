@@ -1,187 +1,321 @@
 # GitOps Kubernetes Platform
 
-A small but complete GitOps platform for a local Kubernetes cluster (Minikube). Git is the single source of truth:
-**GitHub Actions** tests, scans and publishes a container image, records the new immutable image tag in Git, and
-**Argo CD** reconciles the cluster with what Git says. **Prometheus and Grafana** (kube-prometheus-stack) monitor it.
+A GitOps-based deployment platform for Kubernetes, built with Minikube, Helm, Argo CD and GitHub Actions.
 
-Built as a Cloud & DevOps engineering portfolio project. The step-by-step explanations are written for beginners.
+The project automates the application delivery lifecycle: GitHub Actions runs tests, validates Kubernetes manifests, builds and security-scans the Docker image, publishes it to GitHub Container Registry (GHCR), and updates the image version in Git. Argo CD monitors the repository and continuously reconciles the Kubernetes cluster with the desired state defined in Git.
 
-> Status honesty: the application, Helm chart and YAML checks were executed and passed (see
-> [What is tested](#what-is-tested-and-what-is-not)). Docker build, Trivy, Minikube, Argo CD, monitoring and the GitHub Actions run
-> could **not** be executed when this repository was generated: you run them, then add your own screenshots.
+Built as a Cloud & DevOps engineering project at ESPRIT.
 
 ## Architecture
 
 ```mermaid
-flowchart LR
-    Dev([Developer]) -->|push / PR| GH[(GitHub repo)]
-    GH --> CI[GitHub Actions: test, lint, build, Trivy]
-    CI -->|publish :commit-sha| REG[(GHCR)]
-    CI -->|commit new tag to environments/dev| GH
-    subgraph Minikube
-      ARGO[Argo CD] -->|renders Helm chart| APP[sample-app]
-      PROM[Prometheus] -->|scrape /metrics| APP
-      GRAF[Grafana] --> PROM
-    end
-    ARGO -->|pull desired state| GH
-    APP -->|pull image| REG
+flowchart TD
+    A[Developer] -->|Push code| B[GitHub Repository]
+    B --> C[GitHub Actions CI]
+    C --> D[Unit Tests]
+    C --> E[YAML and Helm Validation]
+    C --> F[Docker Build]
+    F --> G[Trivy Security Scan]
+    G --> H[Publish Image to GHCR]
+    H --> I[Update Image Tag in Git]
+    I --> J[Argo CD]
+    J --> K[Helm Chart]
+    K --> L[Kubernetes on Minikube]
+    L --> M[Flask Application]
+    L --> N[Prometheus]
+    N --> O[Grafana]
 ```
 
-CI and CD are separate on purpose: GitHub Actions never holds cluster credentials and never deploys; Argo CD runs inside
-the cluster and pulls from Git. Details: [docs/architecture.md](docs/architecture.md).
+CI and CD are deliberately separated:
+- GitHub Actions handles testing, validation, image building, security scanning and publishing.
+- Argo CD runs inside Kubernetes and pulls the desired application state from Git.
+- Git remains the single source of truth for deployment configuration.
 
-## Technology stack
+See [docs/architecture.md](docs/architecture.md) for more details.
 
-| Area | Tool | Version |
-|---|---|---|
-| Local cluster | Minikube (Docker driver) | latest stable |
-| Container | Docker, `python:3.12-slim`, non-root UID 10001 | - |
-| GitOps CD | Argo CD | v3.5.6 |
-| Packaging | Helm chart `sample-app` | chart 0.1.0, Helm 3.19.0 (also linted with 4.3.1) |
-| CI | GitHub Actions (actions pinned by commit SHA) | - |
-| Image scan | Trivy (`aquasecurity/trivy-action`) | v0.36.0 |
-| Validation | yamllint, `helm lint`, kubeconform | 1.38.0 / - / 0.6.7 |
-| Monitoring | kube-prometheus-stack (Prometheus, Grafana) | chart 92.11.0 |
-| Application | Python 3.12, Flask 3.0.3, gunicorn 23.0.0, prometheus-client 0.21.0 | - |
+## Technology Stack
 
-## Repository structure
+| Area | Technologies |
+|---|---|
+| Cloud & Infrastructure | Minikube, Kubernetes |
+| Containerization | Docker, Docker Compose concepts, multi-stage Docker build |
+| CI/CD | GitHub Actions |
+| GitOps | Argo CD |
+| Kubernetes Packaging | Helm |
+| Container Registry | GitHub Container Registry (GHCR) |
+| Security | Trivy, non-root containers, Kubernetes security contexts |
+| Validation | yamllint, Helm lint, kubeconform |
+| Application | Python 3.12, Flask, Gunicorn |
+| Monitoring | Prometheus, Grafana, Prometheus ServiceMonitor |
+| Testing | pytest |
+| Version Control | Git, GitHub |
 
-```
+## Repository Structure
+
+```text
 gitops-kubernetes-platform/
-├── README.md  LICENSE  Makefile  .gitignore  .yamllint.yaml
 ├── .github/
-│   ├── workflows/ci.yaml            # CI pipeline + Git tag update
-│   └── dependabot.yml               # keeps actions, pip, base image current
+│   ├── workflows/
+│   │   └── ci.yaml
+│   └── dependabot.yml
 ├── app/
-│   ├── src/app.py                   # Flask app: /, /health, /version, /metrics
-│   ├── tests/test_app.py            # unit tests (pytest)
-│   ├── Dockerfile  .dockerignore  pytest.ini
-│   └── requirements.txt  requirements-dev.txt
-├── helm/sample-app/
-│   ├── Chart.yaml  values.yaml  values-dev.yaml  .helmignore
-│   └── templates/                   # deployment, service, ingress, configmap, serviceaccount, hpa,
-│                                    # servicemonitor, _helpers.tpl, NOTES.txt
-├── environments/dev/values.yaml     # image repository + tag (tag edited by CI)
+│   ├── src/
+│   │   └── app.py
+│   ├── tests/
+│   │   └── test_app.py
+│   ├── Dockerfile
+│   ├── requirements.txt
+│   └── requirements-dev.txt
 ├── argocd/
-│   ├── project.yaml                 # AppProject (guard rails + read-only role)
-│   └── application.yaml             # Application (what/where to deploy)
+│   ├── application.yaml
+│   └── project.yaml
+├── helm/
+│   └── sample-app/
+│       ├── templates/
+│       ├── Chart.yaml
+│       ├── values.yaml
+│       └── values-dev.yaml
+├── environments/
+│   └── dev/
+│       └── values.yaml
 ├── monitoring/
-│   ├── README.md                    # how to install and verify
-│   └── values.yaml                  # kube-prometheus-stack settings
+│   ├── README.md
+│   └── values.yaml
 ├── scripts/
-│   ├── setup-minikube.sh  install-argocd.sh  deploy-local.sh
-│   └── configure-repo.sh  install-monitoring.sh     # added
-└── docs/
-    ├── architecture.md  installation.md  deployment-workflow.md  troubleshooting.md
-    └── screenshots/README.md        # what to capture, no fake images
+│   ├── setup-minikube.sh
+│   ├── install-argocd.sh
+│   ├── install-monitoring.sh
+│   ├── deploy-local.sh
+│   └── configure-repo.sh
+├── docs/
+│   ├── architecture.md
+│   ├── installation.md
+│   ├── deployment-workflow.md
+│   ├── troubleshooting.md
+│   └── screenshots/
+├── .yamllint.yaml
+├── Makefile
+├── README.md
+└── LICENSE
 ```
-
-Changes from the requested layout (all intentional): added `servicemonitor.yaml` (so app metrics are really scraped),
-`monitoring/values.yaml` and `scripts/install-monitoring.sh` (reproducible monitoring install), `scripts/configure-repo.sh`
-(replaces the `YOUR_GITHUB_USERNAME` placeholder), `.yamllint.yaml`, `dependabot.yml`, and `NOTES.txt`.
-`values-dev.yaml` holds dev behaviour; `environments/dev/values.yaml` is kept for the one thing CI changes (image tag).
 
 ## Prerequisites
 
-Docker, Minikube, kubectl, Helm, Git, make, Python 3, yamllint, kubeconform, and a GitHub account. Windows users use
-WSL2 Ubuntu. Exact commands for PowerShell and Ubuntu: [docs/installation.md](docs/installation.md).
+- Linux or Windows with WSL2 and Ubuntu
+- Docker
+- Minikube
+- kubectl
+- Helm
+- Git
+- Python 3.12+
+- GitHub account
 
-## Quick start
+Installation instructions and environment configuration are available in [docs/installation.md](docs/installation.md).
+
+## Getting Started
+
+### 1. Clone the repository
 
 ```bash
-git clone https://github.com/<you>/gitops-kubernetes-platform.git && cd gitops-kubernetes-platform
-./scripts/configure-repo.sh <you>          # replace placeholders, then commit and push to GitHub (branch main)
-make check                                 # tests + lint + validation, no cluster needed
-make cluster-up                            # Minikube + addons
-make monitoring-install                    # Prometheus + Grafana
-make argocd-install                        # Argo CD
-make deploy-gitops                         # Argo CD now deploys from GitHub
-kubectl -n argocd get applications         # expected: sample-app-dev  Synced  Healthy
-make pf-app                                # then: curl localhost:8080/health  ->  {"status":"ok"}
+git clone https://github.com/sadok-slama/gitops-kubernetes-platform.git
+cd gitops-kubernetes-platform
 ```
-The first push to `main` triggers CI, which publishes the first image and commits its tag; Argo CD then deploys it.
-Until then the Pods show `ImagePullBackOff` because the placeholder tag `initial` does not exist. This is expected.
 
-## GitOps workflow
+### 2. Configure the repository
 
-1. Change code, open a pull request: CI runs every check, publishes nothing.
-2. Merge to `main`: CI re-runs checks, builds, scans with Trivy, pushes `ghcr.io/<owner>/gitops-sample-app:<sha12>`.
-3. The `update-gitops` job commits the new tag to `environments/dev/values.yaml`.
-4. Argo CD detects the commit, renders `helm/sample-app` with the dev values and syncs.
-5. Kubernetes rolls out gradually (`maxSurge: 1`, `maxUnavailable: 0`, readiness probe on `/health`).
+```bash
+chmod +x scripts/*.sh
+./scripts/configure-repo.sh sadok-slama
+```
 
-Full explanation, rollback and token/secret setup: [docs/deployment-workflow.md](docs/deployment-workflow.md).
+Replace `sadok-slama` with your GitHub username if using your own fork.
 
-## CI pipeline
+### 3. Run application and configuration checks
 
-| Job | Runs on | What it does |
-|---|---|---|
-| `test` | PR + main | pytest |
-| `validate` | PR + main | yamllint, `helm lint`, `helm template` + kubeconform (Kubernetes 1.31.0 schemas + CRD schemas for ServiceMonitor, Argo CD) |
-| `build-scan` | PR + main | Docker build (not pushed), Trivy fails on fixable HIGH/CRITICAL |
-| `publish` | main only, after all of the above | push image tagged with the commit SHA to GHCR (`packages: write`) |
-| `update-gitops` | main only, after publish | commit the tag to Git (`contents: write`) |
+```bash
+make check
+```
 
-Workflow-level permissions are `contents: read`. Credentials: only the built-in `GITHUB_TOKEN`, no stored secret.
+This runs the local tests and validation checks without requiring a Kubernetes cluster.
+
+### 4. Start Minikube
+
+```bash
+make cluster-up
+```
+
+### 5. Install Argo CD
+
+```bash
+make argocd-install
+```
+
+### 6. Deploy the application through GitOps
+
+```bash
+make deploy-gitops
+```
+
+Argo CD monitors the Git repository and synchronizes the application with the Kubernetes cluster.
+
+### 7. Verify the deployment
+
+```bash
+kubectl get applications -n argocd
+kubectl get pods -n sample-app-dev
+kubectl get services -n sample-app-dev
+```
+
+The expected Argo CD application is `sample-app-dev`, with a healthy and synchronized status after successful deployment.
+
+For detailed instructions, see [docs/installation.md](docs/installation.md).
+
+## CI/CD Pipeline
+
+The GitHub Actions workflow is defined in `.github/workflows/ci.yaml`.
+
+| Job | Responsibility |
+|---|---|
+| `test` | Executes Python unit tests using pytest |
+| `validate` | Runs yamllint, Helm lint, Helm template and kubeconform |
+| `build-scan` | Builds the Docker image and scans it with Trivy |
+| `publish` | Publishes the image to GHCR using an immutable commit-based tag |
+| `update-gitops` | Updates the image tag in the GitOps configuration repository |
+
+### Pipeline workflow
+
+1. A developer pushes code to GitHub.
+2. GitHub Actions executes tests and configuration validations.
+3. Docker builds the application image.
+4. Trivy checks the image for HIGH and CRITICAL vulnerabilities.
+5. If all checks pass on `main`, the image is published to GHCR.
+6. The GitOps configuration is updated with the new image tag.
+7. Argo CD detects the Git change and synchronizes the Kubernetes deployment.
+
+The workflow uses GitHub's built-in token and separates CI permissions from cluster deployment responsibilities.
+
+## GitOps Deployment
+
+Argo CD manages the application using:
+- An `AppProject` defining repository and deployment boundaries.
+- An `Application` pointing to the Helm chart.
+- Automated synchronization with pruning and self-healing.
+- Environment-specific Helm values stored in Git.
+
+The development environment configuration is maintained in:
+
+```text
+environments/dev/values.yaml
+```
+
+The image tag is updated automatically by the CI pipeline after a successful publication.
+
+## Security
+
+Security is integrated into the build and deployment process.
+
+### Container security
+- Multi-stage Docker build.
+- Minimal Python slim base image.
+- Debian security package updates.
+- Non-root execution using UID 10001.
+- No unnecessary build dependencies in the runtime stage.
+
+### CI/CD security
+- Trivy vulnerability scanning.
+- CI failure on fixable HIGH and CRITICAL vulnerabilities.
+- Immutable image tags based on Git commit SHA.
+- GitHub Actions pinned to commit SHAs.
+- Dependency updates through Dependabot.
+
+### Kubernetes security
+- Non-root container execution.
+- Read-only root filesystem configuration.
+- Dropped Linux capabilities.
+- No privilege escalation.
+- Resource requests and limits.
+- Liveness and readiness probes.
+- ServiceAccount token automount disabled.
 
 ## Monitoring
 
-`make monitoring-install`, then `make pf-grafana` / `make pf-prometheus`. The application exposes real metrics
-(`sample_app_http_requests_total`, `sample_app_http_request_duration_seconds`) scraped through a ServiceMonitor.
-Dashboards, queries and verification: [monitoring/README.md](monitoring/README.md).
+The platform includes a monitoring configuration based on kube-prometheus-stack.
 
-## Security considerations
+Prometheus collects application metrics exposed through:
 
-- Container: non-root UID 10001, read-only root filesystem, all capabilities dropped, no privilege escalation, `RuntimeDefault` seccomp, slim base image, multi-stage build.
-- Kubernetes: resource requests/limits, liveness and readiness probes, ServiceAccount token not mounted.
-- Supply chain: Trivy gate, immutable SHA tags, actions pinned by commit SHA, kubeconform binary checksum verified, Dependabot.
-- Argo CD: dedicated AppProject limiting repository, namespace and resource kinds, a read-only project role, no cluster-admin credentials outside the cluster.
-- No secrets in Git; Grafana's admin password is generated by the chart.
-- Not covered here (needs more than Minikube): NetworkPolicies enforcement, SSO, secret manager, image signing, admission policies. See the comparison in [docs/architecture.md](docs/architecture.md#minikube-versus-a-production-cluster).
+```text
+/metrics
+```
+
+The application provides metrics such as:
+- `sample_app_http_requests_total`
+- `sample_app_http_request_duration_seconds`
+
+A Kubernetes ServiceMonitor configures Prometheus scraping.
+
+Grafana provides dashboards for monitoring application and cluster behavior.
+
+See [monitoring/README.md](monitoring/README.md) for installation and verification instructions.
+
+## Validation and Test Results
+
+The following checks have been executed locally during project development:
+
+| Validation | Result |
+|---|---|
+| Python unit tests | 8 passed |
+| yamllint | Passed |
+| Helm lint — default values | Passed |
+| Helm lint — development values | Passed |
+| kubeconform — default manifests | 4 valid resources |
+| kubeconform — development manifests | 7 valid resources |
+| kubeconform — Argo CD manifests | 2 valid resources |
+| Docker image build | Successful |
+| Trivy image scan | 0 HIGH and CRITICAL vulnerabilities |
+
+The Trivy scan was executed after applying Debian security updates in the runtime image.
+
+**Integration validation still to be completed:** successful GitHub Actions execution, GHCR publication, Argo CD synchronization of `sample-app-dev`, and Prometheus/Grafana monitoring verification. These should be documented with actual execution results and screenshots after deployment.
 
 ## Troubleshooting
 
-See [docs/troubleshooting.md](docs/troubleshooting.md).
+For common problems involving Docker, Kubernetes, Helm, Argo CD and monitoring, see:
+
+[docs/troubleshooting.md](docs/troubleshooting.md)
 
 ## Cleanup
 
+To remove the GitOps application:
+
 ```bash
 kubectl delete -f argocd/application.yaml
-helm uninstall kube-prometheus-stack -n monitoring
-make cluster-down        # deletes the Minikube cluster
 ```
+
+To remove the monitoring stack:
+
+```bash
+helm uninstall kube-prometheus-stack -n monitoring
+```
+
+To stop and remove the Minikube cluster created for this project, use the appropriate profile-specific cleanup command documented in the installation guide.
 
 ## Screenshots
 
-None are committed on purpose. After you run the project, capture your own by following
-[docs/screenshots/README.md](docs/screenshots/README.md), then embed them here, for example
-`![Argo CD synced](docs/screenshots/argocd-synced.png)`.
+Screenshots of actual executions can be added to:
 
-## What is tested and what is not
+```text
+docs/screenshots/
+```
 
-Executed while generating this repository (Linux sandbox, results as observed):
+Recommended screenshots:
+- GitHub Actions successful pipeline.
+- Trivy security scan report.
+- Argo CD application showing `Synced` and `Healthy`.
+- Kubernetes pods and services.
+- Grafana monitoring dashboards.
 
-| Check | Result |
-|---|---|
-| `pytest` (8 tests) | 8 passed |
-| App started with gunicorn, `curl` on `/`, `/health`, `/version`, `/metrics` | correct responses, counters incremented |
-| `yamllint` on the repository | no findings |
-| `helm lint` (default and dev values), Helm 3.19.0 and 4.3.1 | 0 failed (only the "icon recommended" notice) |
-| `helm template` + `kubeconform -strict` (K8s 1.31.0) | default 4/4 valid, dev 7/7 valid (includes ServiceMonitor via CRD schema), Argo CD manifests 2/2 valid |
-| `bash -n` on all scripts; `configure-repo.sh` on a copy; the CI `sed` tag update on a copy | pass |
-
-**Not executed** (you must verify; expected results are given in the docs):
-
-| Item | Why |
-|---|---|
-| `docker build` of the Dockerfile and running the container | no Docker in the sandbox |
-| Trivy scan result | no Docker/Trivy; a finding may require bumping the base image |
-| Execution of `setup-minikube.sh`, `install-argocd.sh`, `install-monitoring.sh`, `deploy-local.sh` | no cluster; only syntax checked |
-| Argo CD sync, the `../../environments/dev/values.yaml` value-file path, self-heal, rolling update, HPA scaling | needs a running cluster |
-| Prometheus scraping the ServiceMonitor, Grafana dashboards | needs a running cluster |
-| The GitHub Actions workflow itself, GHCR push, bot commit to `main` | needs GitHub; the action versions were looked up on their repositories but never run |
-| Ingress through `minikube tunnel` | needs a cluster |
+Only include screenshots captured from real project executions.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+This project is distributed under the MIT License. See [LICENSE](LICENSE).
