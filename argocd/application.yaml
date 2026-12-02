@@ -9,7 +9,7 @@ metadata:
 spec:
   project: sample-platform
   source:
-    repoURL: https://github.com/YOUR_GITHUB_USERNAME/gitops-kubernetes-platform.git
+    repoURL: https://github.com/sadok-slama/gitops-kubernetes-platform.git
     targetRevision: main
     path: helm/sample-app
     helm:
